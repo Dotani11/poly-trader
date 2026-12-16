@@ -160,6 +160,10 @@ class Settings(BaseSettings):
     #   1 = POLY_PROXY (Magic Link email/Google login users — DEFAULT)
     #   2 = GNOSIS_SAFE (MetaMask / wallet-connect users)
     polymarket_signature_type: int = 1
+    # Optional Polymarket V2 Builder Program attribution code (32-byte hex).
+    # Unset by default (no-op). Loaded from POLYMARKET_BUILDER_CODE or GCP
+    # Secret Manager (`polymarket-builder-code`) in live mode.
+    polymarket_builder_code: str = ""
 
     # Alchemy Polygon RPC — for real-time WebSocket on OrderFilled events.
     # Loaded from Secret Manager (polygon-alchemy-key) at runtime.
@@ -251,6 +255,7 @@ if settings.trading_mode == "live":
         ("polymarket_funder_address", "polymarket-funder"),
         ("polymarket_deposit_wallet", "polymarket-deposit-wallet"),
         ("polymarket_private_key", "polymarket-pk"),
+        ("polymarket_builder_code", "polymarket-builder-code"),
     ]:
         if not getattr(settings, fld):
             v = _fetch_secret_manager(secret_name)
