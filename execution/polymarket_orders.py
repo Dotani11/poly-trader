@@ -31,6 +31,8 @@ Safety caps (LIVE only):
   • Min trade $1 (Polymarket's exchange minimum)
 """
 import logging
+import os
+import re
 import time
 from dataclasses import dataclass
 from datetime import datetime
@@ -131,6 +133,52 @@ def deposit_wallet_address() -> str:
     return _derive_deposit_wallet()
 
 
+_BUILDER_CODE_RE = re.compile(r"^(?:0[xX])?([0-9a-fA-F]{64})$")
+
+
+def _normalize_builder_code(raw: str) -> Optional[str]:
+    """Validate and normalize an optional 32-byte hex Polymarket builder code."""
+    cleaned = (raw or "").strip()
+    if not cleaned:
+        return None
+    m = _BUILDER_CODE_RE.match(cleaned)
+    if not m:
+        logger.warning(
+            "Ignoring invalid POLYMARKET_BUILDER_CODE (expected 32-byte hex string)"
+        )
+        return None
+    hex_body = m.group(1).lower()
+    if hex_body == "0" * 64:
+        logger.warning(
+            "Ignoring all-zero POLYMARKET_BUILDER_CODE"
+        )
+        return None
+    return f"0x{hex_body}"
+
+
+def _resolve_builder_config():
+    """Return BuilderConfig when a valid builder code is configured, else None."""
+    raw = (
+        getattr(settings, "polymarket_builder_code", "")
+        or os.environ.get("POLYMARKET_BUILDER_CODE", "")
+        or ""
+    ).strip()
+    code = _normalize_builder_code(raw)
+    if not code:
+        return None
+    try:
+        from py_clob_client_v2.clob_types import BuilderConfig
+    except ImportError:
+        try:
+            from py_clob_client_v2 import BuilderConfig
+        except ImportError:
+            logger.warning(
+                "py_clob_client_v2.BuilderConfig unavailable; omitting builder_config"
+            )
+            return None
+    return BuilderConfig(builder_code=code)
+
+
 def _get_client():
     """Lazily build (and cache) a ClobClient v2 instance.
 
@@ -165,7 +213,7 @@ def _get_client():
         api_secret=settings.polymarket_api_secret,
         api_passphrase=settings.polymarket_api_passphrase,
     )
-    client = ClobClient(
+    client_kwargs = dict(
         host=settings.polymarket_clob_base,
         chain_id=137,                       # Polygon
         key=_pk(),
@@ -173,6 +221,10 @@ def _get_client():
         signature_type=SignatureTypeV2.POLY_1271,
         funder=dw,                          # v2 deposit wallet (NOT the old Magic Link proxy)
     )
+    builder_cfg = _resolve_builder_config()
+    if builder_cfg is not None:
+        client_kwargs["builder_config"] = builder_cfg
+    client = ClobClient(**client_kwargs)
     _client_cache["client"] = client
     _client_cache["ts"] = time.time()
     logger.info(f"py-clob-client-v2 initialised (live mode, deposit_wallet={dw})")
